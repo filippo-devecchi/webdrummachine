@@ -62,7 +62,59 @@ function tone(ctx: AudioContext, t: number, v: number, out: AudioNode, type: Osc
   o.start(t); o.stop(t + decay + 0.05);
 }
 
+// 3 dynamic levels
+export const DYNAMICS = [
+  { name: "p", vel: 50 },
+  { name: "mf", vel: 90 },
+  { name: "f", vel: 127 },
+] as const;
+export function nextDynamic(v: number): number {
+  if (!v) return DYNAMICS[1].vel;
+  if (v <= 70) return 0;
+  if (v <= 108) return DYNAMICS[2].vel;
+  return DYNAMICS[0].vel;
+}
+export function quantizeVel(v: number): number {
+  if (!v) return 0;
+  return v <= 70 ? 50 : v <= 108 ? 90 : 127;
+}
+
+// Recorded samples (fallback to synthesis for rows without a sample)
+const sampleFiles = import.meta.glob<{ url: string }>("../assets/drums/*.asset.json", { eager: true, import: "default" });
+const SAMPLE_URLS: Record<number, string> = {};
+for (const [p, a] of Object.entries(sampleFiles)) {
+  const n = Number(p.split("/").pop()!.split(".")[0]);
+  SAMPLE_URLS[n] = a.url;
+}
+const buffers = new Map<number, AudioBuffer>();
+let loading: Promise<void> | null = null;
+export function loadSamples(ctx: AudioContext) {
+  if (!loading) {
+    loading = Promise.all(Object.entries(SAMPLE_URLS).map(async ([n, url]) => {
+      try {
+        const r = await fetch(url);
+        buffers.set(Number(n), await ctx.decodeAudioData(await r.arrayBuffer()));
+      } catch { /* keep synth fallback */ }
+    })).then(() => undefined);
+  }
+  return loading;
+}
+
+function playSample(ctx: AudioContext, out: AudioNode, buf: AudioBuffer, t: number, vel: number) {
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const g = ctx.createGain();
+  g.gain.value = Math.pow(vel / 127, 1.6);
+  const f = ctx.createBiquadFilter();
+  f.type = "lowpass";
+  f.frequency.value = 3000 + (vel / 127) * 17000; // softer hits are darker
+  src.connect(f); f.connect(g); g.connect(out);
+  src.start(t);
+}
+
 export function playNote(ctx: AudioContext, out: AudioNode, note: number, t: number, vel: number) {
+  const buf = buffers.get(note);
+  if (buf) { playSample(ctx, out, buf, t, vel); return; }
   const v = Math.max(0.05, vel / 127);
   switch (note) {
     case 36: tone(ctx, t, v * 1.2, out, "sine", 150, 40, 0.45); break;
