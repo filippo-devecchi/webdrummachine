@@ -87,14 +87,26 @@ for (const [p, a] of Object.entries(sampleFiles)) {
   SAMPLE_URLS[n] = a.url;
 }
 const buffers = new Map<number, AudioBuffer>();
+const raw = new Map<number, ArrayBuffer>();
+export const SAMPLE_COUNT = Object.keys(SAMPLE_URLS).length;
+let fetching: Promise<void> | null = null;
+export function preloadSamples(onProgress: (done: number, total: number) => void) {
+  if (!fetching) {
+    let done = 0;
+    fetching = Promise.all(Object.entries(SAMPLE_URLS).map(async ([n, url]) => {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`Campione ${n} non trovato`);
+      raw.set(Number(n), await r.arrayBuffer());
+      onProgress(++done, SAMPLE_COUNT);
+    })).then(() => undefined);
+  }
+  return fetching;
+}
 let loading: Promise<void> | null = null;
 export function loadSamples(ctx: AudioContext) {
   if (!loading) {
-    loading = Promise.all(Object.entries(SAMPLE_URLS).map(async ([n, url]) => {
-      try {
-        const r = await fetch(url);
-        buffers.set(Number(n), await ctx.decodeAudioData(await r.arrayBuffer()));
-      } catch { /* keep synth fallback */ }
+    loading = Promise.all([...raw.entries()].map(async ([n, data]) => {
+      buffers.set(n, await ctx.decodeAudioData(data.slice(0)));
     })).then(() => undefined);
   }
   return loading;

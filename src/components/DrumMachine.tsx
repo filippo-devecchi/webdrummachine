@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { INSTRUMENTS, playNote, playCountIn, loadSamples, nextDynamic, quantizeVel, type CountInSound } from "@/lib/drums";
+import { INSTRUMENTS, playNote, playCountIn, loadSamples, preloadSamples, SAMPLE_COUNT, nextDynamic, quantizeVel, type CountInSound } from "@/lib/drums";
 import { emptyGrid, exportMidi, importMidi, stepsPerBar, stepsPerBeat, type Song } from "@/lib/midi";
 
 const DEFAULT: Song = (() => {
@@ -43,6 +43,13 @@ export function DrumMachine() {
   const [countIn, setCountIn] = useState(false);
   const [countSound, setCountSound] = useState<CountInSound>("beep");
   const [msg, setMsg] = useState("");
+  const [loaded, setLoaded] = useState(0);
+  const [loadErr, setLoadErr] = useState("");
+  const [ready, setReady] = useState(false);
+  const [decoding, setDecoding] = useState(false);
+  useEffect(() => {
+    preloadSamples((d) => setLoaded(d)).catch((e: Error) => setLoadErr(e.message));
+  }, []);
 
   const songRef = useRef(song); songRef.current = song;
   const loopRef = useRef(loop); loopRef.current = loop;
@@ -154,6 +161,24 @@ export function DrumMachine() {
       stop(); setSong(s); setMsg(`Importato: ${f.name}`);
     } catch (e) { setMsg(`Errore: ${(e as Error).message}`); }
   };
+
+  if (!ready) {
+    const pct = Math.round((loaded / SAMPLE_COUNT) * 100);
+    const complete = loaded === SAMPLE_COUNT;
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-5 px-4">
+        <h1 className="text-3xl font-bold tracking-tight">GM<span className="text-primary">·</span>DRUM</h1>
+        <p className="label">{loadErr ? `Errore: ${loadErr}` : complete ? "Campioni pronti" : `Caricamento campioni ${loaded}/${SAMPLE_COUNT}`}</p>
+        <div className="h-2 w-72 overflow-hidden rounded bg-pad">
+          <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+        </div>
+        <button className="btn-primary" disabled={!complete || decoding}
+          onClick={async () => { setDecoding(true); const { ctx } = audio(); await loadSamples(ctx); setReady(true); }}>
+          {decoding ? "Preparazione…" : "▶ Avvia"}
+        </button>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto min-h-screen max-w-[1400px] px-4 py-6">
