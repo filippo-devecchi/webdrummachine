@@ -160,7 +160,7 @@ export function DrumMachine() {
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">GM<span className="text-primary">·</span>DRUM</h1>
-          <p className="label mt-1">General MIDI · canale 10 · spazio = start/stop · click: p → mf → f → off · tasto destro = cancella</p>
+          <p className="label mt-1">General MIDI · canale 10 · spazio = start/stop · click: mf → f → p → vuoto · tasto destro = cancella</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn" onClick={() => fileRef.current?.click()}>Importa .mid / .gmdrum</button>
