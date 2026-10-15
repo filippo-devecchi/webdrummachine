@@ -47,6 +47,7 @@ export function DrumMachine() {
   const [loadErr, setLoadErr] = useState("");
   const [ready, setReady] = useState(false);
   const [decoding, setDecoding] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   useEffect(() => {
     preloadSamples((d) => setLoaded(d)).catch((e: Error) => setLoadErr(e.message));
   }, []);
@@ -57,6 +58,9 @@ export function DrumMachine() {
   const outRef = useRef<GainNode | null>(null);
   const timerRef = useRef<number | null>(null);
   const uiTimeouts = useRef<number[]>([]);
+  const startRef = useRef<() => void>(() => {});
+  const startedRef = useRef(false);
+  const blockedRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const spb = stepsPerBar(song.num, song.den);
@@ -124,6 +128,7 @@ export function DrumMachine() {
     tick();
     timerRef.current = window.setInterval(tick, 25);
   }, [countIn, countSound, stop]);
+  startRef.current = start;
 
   const toggle = useCallback(() => (timerRef.current || playing ? stop() : start()), [playing, start, stop]);
 
@@ -132,6 +137,7 @@ export function DrumMachine() {
       if (e.code !== "Space") return;
       const tag = (e.target as HTMLElement).tagName;
       if (tag === "INPUT" && (e.target as HTMLInputElement).type !== "checkbox") return;
+      if (blockedRef.current) { e.preventDefault(); return; }
       e.preventDefault(); toggle();
     };
     window.addEventListener("keydown", onKey);
@@ -139,6 +145,45 @@ export function DrumMachine() {
   }, [toggle]);
 
   useEffect(() => stop, [stop]);
+
+  // Every sample fetched: decode them, then start the transport automatically.
+  useEffect(() => {
+    if (startedRef.current || loadErr || loaded < SAMPLE_COUNT) return;
+    startedRef.current = true;
+    setDecoding(true);
+    const { ctx } = audio();
+    loadSamples(ctx)
+      .then(() => {
+        setDecoding(false);
+        setReady(true);
+        return ctx.resume();
+      })
+      .then(() => {
+        if (ctx.state === "running") startRef.current();
+        else { blockedRef.current = true; setBlocked(true); }
+      })
+      .catch((e: Error) => { setDecoding(false); setLoadErr(e.message); });
+  }, [loaded, loadErr]);
+
+  // Browsers keep audio off until the first interaction: resume and start on it.
+  useEffect(() => {
+    if (!blocked) return;
+    const go = () => {
+      const { ctx } = audio();
+      void ctx.resume().then(() => {
+        if (ctx.state !== "running") return;
+        blockedRef.current = false;
+        setBlocked(false);
+        if (!timerRef.current) startRef.current();
+      });
+    };
+    window.addEventListener("pointerdown", go);
+    window.addEventListener("keydown", go);
+    return () => {
+      window.removeEventListener("pointerdown", go);
+      window.removeEventListener("keydown", go);
+    };
+  }, [blocked]);
 
   const toggleCell = (note: number, i: number, remove: boolean) => {
     setSong((s) => {
@@ -164,18 +209,13 @@ export function DrumMachine() {
 
   if (!ready) {
     const pct = Math.round((loaded / SAMPLE_COUNT) * 100);
-    const complete = loaded === SAMPLE_COUNT;
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-5 px-4">
         <h1 className="text-3xl font-bold tracking-tight">GM<span className="text-primary">·</span>DRUM</h1>
-        <p className="label">{loadErr ? `Errore: ${loadErr}` : complete ? "Campioni pronti" : `Caricamento campioni ${loaded}/${SAMPLE_COUNT}`}</p>
+        <p className="label">{loadErr ? `Errore: ${loadErr}` : decoding ? "Preparazione dei suoni…" : `Caricamento campioni ${loaded}/${SAMPLE_COUNT}`}</p>
         <div className="h-2 w-72 overflow-hidden rounded bg-pad">
           <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
         </div>
-        <button className="btn-primary" disabled={!complete || decoding}
-          onClick={async () => { setDecoding(true); const { ctx } = audio(); await loadSamples(ctx); setReady(true); }}>
-          {decoding ? "Preparazione…" : "▶ Avvia"}
-        </button>
       </main>
     );
   }
@@ -200,6 +240,11 @@ export function DrumMachine() {
         <button className={playing ? "btn-primary bg-accent text-accent-foreground" : "btn-primary"} onClick={toggle}>
           {playing ? "■ STOP" : "▶ PLAY"}
         </button>
+        {blocked && (
+          <span className="self-center animate-pulse rounded-full border border-primary px-3 py-1 text-xs font-semibold text-primary">
+            Premi spazio o clicca per avviare l'audio
+          </span>
+        )}
         <label className="flex flex-col gap-1"><span className="label">BPM</span>
           <input type="number" min={30} max={300} className="ctl w-20" value={song.bpm}
             onChange={(e) => setSong({ ...song, bpm: Math.min(300, Math.max(30, Number(e.target.value) || 120)) })} />
