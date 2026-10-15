@@ -34,7 +34,7 @@ export function exportMidi(s: Song): Uint8Array {
   for (const [noteStr, row] of Object.entries(s.grid)) {
     const note = Number(noteStr);
     for (let i = 0; i < total; i++) {
-      const v = row[i];
+      const v = row[i] ?? 0;
       if (!v) continue;
       events.push({ tick: i * STEP_TICKS, data: [0x99, note, v] });
       events.push({ tick: i * STEP_TICKS + STEP_TICKS / 2, data: [0x89, note, 0] });
@@ -99,9 +99,9 @@ export function importMidi(buf: ArrayBuffer): Song {
   const bars = Math.min(64, Math.max(1, Math.ceil((maxStep + 1) / spb)));
   const grid = emptyGrid(bars * spb);
   for (const h of use) {
-    const n = grid[h.note] ? h.note : NOTE_ALIASES[h.note];
+    const n = grid[h.note] ? h.note : (NOTE_ALIASES[h.note] ?? 0);
     const i = Math.round(h.tick / step);
-    if (n && grid[n] && i < bars * spb) grid[n][i] = Math.max(grid[n][i], h.vel);
+    const row = grid[n]; if (row && i < bars * spb) row[i] = Math.max(row[i] ?? 0, h.vel);
   }
   return { bpm, num, den, bars, grid };
 }

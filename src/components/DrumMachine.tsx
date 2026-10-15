@@ -20,7 +20,7 @@ function resize(song: Song, num: number, den: number, bars: number): Song {
     for (let b = 0; b < bars; b++) {
       const sb = b < song.bars ? b : -1;
       if (sb < 0) continue;
-      for (let s = 0; s < Math.min(spb, oldSpb); s++) grid[n][b * spb + s] = src[sb * oldSpb + s] ?? 0;
+      for (let s = 0; s < Math.min(spb, oldSpb); s++) grid[n]![b * spb + s] = src[sb * oldSpb + s] ?? 0;
     }
   }
   return { ...song, num, den, bars, grid };
@@ -133,9 +133,9 @@ export function DrumMachine() {
 
   const toggleCell = (note: number, i: number, accent: boolean) => {
     setSong((s) => {
-      const row = [...s.grid[note]];
+      const row = [...(s.grid[note] ?? [])];
       row[i] = row[i] ? 0 : accent ? 127 : 100;
-      if (row[i]) { const { ctx, out } = audio(); playNote(ctx, out, note, ctx.currentTime, row[i]); }
+      const nv = row[i] ?? 0; if (nv) { const { ctx, out } = audio(); playNote(ctx, out, note, ctx.currentTime, nv); }
       return { ...s, grid: { ...s.grid, [note]: row } };
     });
   };
@@ -195,7 +195,7 @@ export function DrumMachine() {
             <button className="btn" onClick={() => setSong(resize(song, song.num, song.den, song.bars + 1))}>+</button>
             <button className="btn" title="Duplica l'ultima battuta" onClick={() => {
               const s = resize(song, song.num, song.den, song.bars + 1);
-              for (const k in s.grid) for (let i = 0; i < spb; i++) s.grid[k][song.bars * spb + i] = song.grid[k][(song.bars - 1) * spb + i];
+              for (const k in s.grid) for (let i = 0; i < spb; i++) s.grid[k]![song.bars * spb + i] = song.grid[k]?.[(song.bars - 1) * spb + i] ?? 0;
               setSong(s);
             }}>Duplica</button>
           </div>
@@ -235,7 +235,7 @@ export function DrumMachine() {
                 <span className="font-mono text-[10px] text-muted-foreground">{ins.note}</span>
                 <span className="text-xs font-semibold">{ins.name}</span>
               </button>
-              {song.grid[ins.note].map((v, i) => {
+              {(song.grid[ins.note] ?? []).map((v, i) => {
                 const beatStart = i % sBeat === 0;
                 const barEnd = (i + 1) % spb === 0;
                 const alt = Math.floor((i % spb) / sBeat) % 2 === 1;
