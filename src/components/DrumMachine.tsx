@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { INSTRUMENTS, playNote, playCountIn, type CountInSound } from "@/lib/drums";
+import { INSTRUMENTS, playNote, playCountIn, loadSamples, nextDynamic, quantizeVel, type CountInSound } from "@/lib/drums";
 import { emptyGrid, exportMidi, importMidi, stepsPerBar, stepsPerBeat, type Song } from "@/lib/midi";
 
 const DEFAULT: Song = (() => {
   const spb = 16;
   const grid = emptyGrid(spb) as Record<number, number[]> & { [k: number]: number[] };
   const set = (n: number, i: number, v: number) => { grid[n]![i] = v; };
-  for (let i = 0; i < spb; i += 2) set(42, i, 90);
-  set(36, 0, 120); set(36, 8, 110); set(38, 4, 110); set(38, 12, 110);
+  for (let i = 0; i < spb; i += 2) set(42, i, i % 4 === 0 ? 90 : 50);
+  set(36, 0, 127); set(36, 8, 90); set(38, 4, 127); set(38, 12, 127);
   return { bpm: 120, num: 4, den: 4, bars: 1, grid };
 })();
 
@@ -63,6 +63,7 @@ export function DrumMachine() {
       const g = ctx.createGain(); g.gain.value = 0.8;
       g.connect(comp); comp.connect(ctx.destination);
       ctxRef.current = ctx; outRef.current = g;
+      void loadSamples(ctx);
     }
     void ctxRef.current.resume();
     return { ctx: ctxRef.current, out: outRef.current! };
@@ -132,10 +133,10 @@ export function DrumMachine() {
 
   useEffect(() => stop, [stop]);
 
-  const toggleCell = (note: number, i: number, accent: boolean) => {
+  const toggleCell = (note: number, i: number, remove: boolean) => {
     setSong((s) => {
       const row = [...(s.grid[note] ?? [])];
-      row[i] = row[i] ? 0 : accent ? 127 : 100;
+      row[i] = remove ? 0 : nextDynamic(row[i] ?? 0);
       const nv = row[i] ?? 0; if (nv) { const { ctx, out } = audio(); playNote(ctx, out, note, ctx.currentTime, nv); }
       return { ...s, grid: { ...s.grid, [note]: row } };
     });
@@ -149,6 +150,7 @@ export function DrumMachine() {
         const j = JSON.parse(new TextDecoder().decode(buf)) as Song;
         s = resize({ ...j, grid: { ...emptyGrid(stepsPerBar(j.num, j.den) * j.bars), ...j.grid } }, j.num, j.den, j.bars);
       } else s = importMidi(buf);
+      for (const k in s.grid) s.grid[k] = s.grid[k]!.map(quantizeVel);
       stop(); setSong(s); setMsg(`Importato: ${f.name}`);
     } catch (e) { setMsg(`Errore: ${(e as Error).message}`); }
   };
@@ -158,7 +160,7 @@ export function DrumMachine() {
       <header className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">GM<span className="text-primary">·</span>DRUM</h1>
-          <p className="label mt-1">General MIDI · canale 10 · spazio = start/stop · shift+click = accento</p>
+          <p className="label mt-1">General MIDI · canale 10 · spazio = start/stop · click: mf → f → p → vuoto · tasto destro = cancella</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className="btn" onClick={() => fileRef.current?.click()}>Importa .mid / .gmdrum</button>
@@ -241,17 +243,18 @@ export function DrumMachine() {
                 const barEnd = (i + 1) % spb === 0;
                 const alt = Math.floor((i % spb) / sBeat) % 2 === 1;
                 return (
-                  <button key={i} onClick={(e) => toggleCell(ins.note, i, e.shiftKey)}
+                  <button key={i} onClick={() => toggleCell(ins.note, i, false)}
+                    onContextMenu={(e) => { e.preventDefault(); toggleCell(ins.note, i, true); }}
                     className={[
                       "h-7 w-[26px] rounded-sm transition-colors",
                       barEnd ? "mr-3" : "mr-1",
-                      v ? (v > 110 ? "bg-pad-accent" : "bg-pad-on") : alt ? "bg-pad-alt" : "bg-pad",
+                      v ? (v > 108 ? "bg-pad-accent" : "bg-pad-on") : alt ? "bg-pad-alt" : "bg-pad",
                       step === i ? "ring-2 ring-playhead" : "",
                       beatStart && !v ? "opacity-100" : "",
                     ].join(" ")}
-                    style={v ? { opacity: 0.45 + (v / 127) * 0.55 } : undefined}
+                    style={v ? { opacity: v <= 70 ? 0.4 : v <= 108 ? 0.75 : 1 } : undefined}
                     aria-label={`${ins.name} step ${i + 1}`}
-                  />
+                  >{v ? <span className="text-[9px] font-bold text-background">{v <= 70 ? "p" : v <= 108 ? "mf" : "f"}</span> : null}</button>
                 );
               })}
             </div>
