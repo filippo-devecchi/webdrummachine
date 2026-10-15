@@ -4,9 +4,10 @@ import { emptyGrid, exportMidi, importMidi, stepsPerBar, stepsPerBeat, type Song
 
 const DEFAULT: Song = (() => {
   const spb = 16;
-  const grid = emptyGrid(spb);
-  for (let i = 0; i < spb; i += 2) grid[42][i] = 90;
-  grid[36][0] = 120; grid[36][8] = 110; grid[38][4] = 110; grid[38][12] = 110;
+  const grid = emptyGrid(spb) as Record<number, number[]> & { [k: number]: number[] };
+  const set = (n: number, i: number, v: number) => { grid[n]![i] = v; };
+  for (let i = 0; i < spb; i += 2) set(42, i, 90);
+  set(36, 0, 120); set(36, 8, 110); set(38, 4, 110); set(38, 12, 110);
   return { bpm: 120, num: 4, den: 4, bars: 1, grid };
 })();
 
