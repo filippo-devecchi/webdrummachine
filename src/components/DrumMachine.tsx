@@ -47,7 +47,7 @@ export function DrumMachine() {
   const [loadErr, setLoadErr] = useState("");
   const [ready, setReady] = useState(false);
   const [decoding, setDecoding] = useState(false);
-  const [blocked, setBlocked] = useState(false);
+  const [everPlayed, setEverPlayed] = useState(false);
   useEffect(() => {
     preloadSamples((d) => setLoaded(d)).catch((e: Error) => setLoadErr(e.message));
   }, []);
@@ -58,16 +58,14 @@ export function DrumMachine() {
   const outRef = useRef<GainNode | null>(null);
   const timerRef = useRef<number | null>(null);
   const uiTimeouts = useRef<number[]>([]);
-  const startRef = useRef<() => void>(() => {});
   const startedRef = useRef(false);
-  const blockedRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const spb = stepsPerBar(song.num, song.den);
   const sBeat = stepsPerBeat(song.den);
   const total = spb * song.bars;
 
-  const audio = () => {
+  const audio = (resume = true) => {
     if (!ctxRef.current) {
       const ctx = new AudioContext();
       const comp = ctx.createDynamicsCompressor();
@@ -76,7 +74,7 @@ export function DrumMachine() {
       ctxRef.current = ctx; outRef.current = g;
       void loadSamples(ctx);
     }
-    void ctxRef.current.resume();
+    if (resume) void ctxRef.current.resume();
     return { ctx: ctxRef.current, out: outRef.current! };
   };
 
@@ -108,7 +106,7 @@ export function DrumMachine() {
       ui(() => setCountBeat(0), t);
     }
     let next = t, idx = 0;
-    setPlaying(true);
+    setPlaying(true); setEverPlayed(true);
     const tick = () => {
       while (next < ctx.currentTime + 0.12) {
         const cur = songRef.current;
@@ -128,7 +126,6 @@ export function DrumMachine() {
     tick();
     timerRef.current = window.setInterval(tick, 25);
   }, [countIn, countSound, stop]);
-  startRef.current = start;
 
   const toggle = useCallback(() => (timerRef.current || playing ? stop() : start()), [playing, start, stop]);
 
@@ -137,7 +134,6 @@ export function DrumMachine() {
       if (e.code !== "Space") return;
       const tag = (e.target as HTMLElement).tagName;
       if (tag === "INPUT" && (e.target as HTMLInputElement).type !== "checkbox") return;
-      if (blockedRef.current) { e.preventDefault(); return; }
       e.preventDefault(); toggle();
     };
     window.addEventListener("keydown", onKey);
@@ -146,44 +142,17 @@ export function DrumMachine() {
 
   useEffect(() => stop, [stop]);
 
-  // Every sample fetched: decode them, then start the transport automatically.
+  // Every sample fetched: decode them so the first hit is instant, then hide the loader.
+  // Audio never starts on its own — the user starts it with space (or PLAY).
   useEffect(() => {
     if (startedRef.current || loadErr || loaded < SAMPLE_COUNT) return;
     startedRef.current = true;
     setDecoding(true);
-    const { ctx } = audio();
+    const { ctx } = audio(false);
     loadSamples(ctx)
-      .then(() => {
-        setDecoding(false);
-        setReady(true);
-        return ctx.resume();
-      })
-      .then(() => {
-        if (ctx.state === "running") startRef.current();
-        else { blockedRef.current = true; setBlocked(true); }
-      })
+      .then(() => { setDecoding(false); setReady(true); })
       .catch((e: Error) => { setDecoding(false); setLoadErr(e.message); });
   }, [loaded, loadErr]);
-
-  // Browsers keep audio off until the first interaction: resume and start on it.
-  useEffect(() => {
-    if (!blocked) return;
-    const go = () => {
-      const { ctx } = audio();
-      void ctx.resume().then(() => {
-        if (ctx.state !== "running") return;
-        blockedRef.current = false;
-        setBlocked(false);
-        if (!timerRef.current) startRef.current();
-      });
-    };
-    window.addEventListener("pointerdown", go);
-    window.addEventListener("keydown", go);
-    return () => {
-      window.removeEventListener("pointerdown", go);
-      window.removeEventListener("keydown", go);
-    };
-  }, [blocked]);
 
   const toggleCell = (note: number, i: number, remove: boolean) => {
     setSong((s) => {
@@ -240,9 +209,9 @@ export function DrumMachine() {
         <button className={playing ? "btn-primary bg-accent text-accent-foreground" : "btn-primary"} onClick={toggle}>
           {playing ? "■ STOP" : "▶ PLAY"}
         </button>
-        {blocked && (
-          <span className="self-center animate-pulse rounded-full border border-primary px-3 py-1 text-xs font-semibold text-primary">
-            Premi spazio o clicca per avviare l'audio
+        {!playing && (
+          <span className={`self-center rounded-full border border-primary px-3 py-1 text-xs font-semibold text-primary${everPlayed ? "" : " animate-pulse"}`}>
+            {everPlayed ? "Premi SPAZIO o PLAY per ripartire" : "Premi SPAZIO per iniziare"}
           </span>
         )}
         <label className="flex flex-col gap-1"><span className="label">BPM</span>
