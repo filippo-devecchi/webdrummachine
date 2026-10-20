@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { INSTRUMENTS, playNote, playCountIn, loadSamples, preloadSamples, SAMPLE_COUNT, nextDynamic, quantizeVel, type CountInSound } from "@/lib/drums";
-import { emptyGrid, exportMidi, importMidi, stepsPerBar, stepsPerBeat, type Song } from "@/lib/midi";
+import { RESOLUTIONS, emptyGrid, exportMidi, importMidi, stepsPerBar, stepsPerBeat, type Song } from "@/lib/midi";
 
 const DEFAULT: Song = (() => {
   const spb = 16;
@@ -12,8 +12,8 @@ const DEFAULT: Song = (() => {
 })();
 
 function resize(song: Song, num: number, den: number, bars: number): Song {
-  const oldSpb = stepsPerBar(song.num, song.den);
-  const spb = stepsPerBar(num, den);
+  const oldSpb = stepsPerBar(song.num, song.den, song.res);
+  const spb = stepsPerBar(num, den, song.res);
   const grid = emptyGrid(bars * spb);
   for (const k of Object.keys(grid)) {
     const n = Number(k);
@@ -25,6 +25,21 @@ function resize(song: Song, num: number, den: number, bars: number): Song {
     }
   }
   return { ...song, num, den, bars, grid };
+}
+
+function changeRes(song: Song, res: number): Song {
+  const old = song.res ?? 16;
+  const total = stepsPerBar(song.num, song.den, res) * song.bars;
+  const grid = emptyGrid(total);
+  for (const k of Object.keys(grid)) {
+    const n = Number(k);
+    (song.grid[n] ?? []).forEach((v, i) => {
+      if (!v) return;
+      const j = Math.round((i * res) / old);
+      if (j < total) grid[n]![j] = Math.max(grid[n]![j] ?? 0, v);
+    });
+  }
+  return { ...song, res, grid };
 }
 
 function download(data: BlobPart, name: string, type: string) {
@@ -61,8 +76,8 @@ export function DrumMachine() {
   const startedRef = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const spb = stepsPerBar(song.num, song.den);
-  const sBeat = stepsPerBeat(song.den);
+  const spb = stepsPerBar(song.num, song.den, song.res);
+  const sBeat = stepsPerBeat(song.den, song.res);
   const total = spb * song.bars;
 
   const audio = (resume = true) => {
@@ -93,7 +108,7 @@ export function DrumMachine() {
   const start = useCallback(() => {
     const { ctx, out } = audio();
     const s = songRef.current;
-    const stepDur = () => 60 / songRef.current.bpm / 4;
+    const stepDur = () => (60 / songRef.current.bpm) * (4 / (songRef.current.res ?? 16));
     let t = ctx.currentTime + 0.08;
     if (countIn) {
       const beatDur = (60 / s.bpm) * (4 / s.den);
@@ -110,7 +125,7 @@ export function DrumMachine() {
     const tick = () => {
       while (next < ctx.currentTime + 0.12) {
         const cur = songRef.current;
-        const tot = stepsPerBar(cur.num, cur.den) * cur.bars;
+        const tot = stepsPerBar(cur.num, cur.den, cur.res) * cur.bars;
         if (idx >= tot) {
           if (!loopRef.current) { ui(stop, next); if (timerRef.current) clearInterval(timerRef.current); timerRef.current = null; return; }
           idx = 0;
@@ -169,7 +184,7 @@ export function DrumMachine() {
       let s: Song;
       if (f.name.toLowerCase().endsWith(".json") || f.name.toLowerCase().endsWith(".gmdrum")) {
         const j = JSON.parse(new TextDecoder().decode(buf)) as Song;
-        s = resize({ ...j, grid: { ...emptyGrid(stepsPerBar(j.num, j.den) * j.bars), ...j.grid } }, j.num, j.den, j.bars);
+        s = resize({ ...j, grid: { ...emptyGrid(stepsPerBar(j.num, j.den, j.res) * j.bars), ...j.grid } }, j.num, j.den, j.bars);
       } else s = importMidi(buf);
       for (const k in s.grid) s.grid[k] = s.grid[k]!.map(quantizeVel);
       stop(); setSong(s); setMsg(`Importato: ${f.name}`);
@@ -230,6 +245,11 @@ export function DrumMachine() {
               {[2, 4, 8, 16].map((n) => <option key={n}>{n}</option>)}
             </select>
           </div>
+        </label>
+        <label className="flex flex-col gap-1"><span className="label">Griglia</span>
+          <select className="ctl" value={song.res ?? 16} onChange={(e) => setSong(changeRes(song, Number(e.target.value)))}>
+            {RESOLUTIONS.map((r) => <option key={r.res} value={r.res}>{r.label}</option>)}
+          </select>
         </label>
         <div className="flex flex-col gap-1"><span className="label">Battute: {song.bars}</span>
           <div className="flex gap-1">
