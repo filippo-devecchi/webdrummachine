@@ -5,13 +5,19 @@ export type Song = {
   num: number; // time signature numerator
   den: number; // denominator (4 or 8 ...)
   bars: number;
+  res?: number; // grid resolution: steps per whole note (16 = 1/16, 12 = 1/8T ...)
   grid: Record<number, number[]>; // note -> velocity per 16th step
 };
 
 export const PPQ = 480;
 export const STEP_TICKS = PPQ / 4; // 16th note
-export const stepsPerBar = (num: number, den: number) => Math.max(1, Math.round((num * 16) / den));
-export const stepsPerBeat = (den: number) => Math.max(1, Math.round(16 / den));
+export const stepTicks = (res = 16) => (PPQ * 4) / res;
+export const stepsPerBar = (num: number, den: number, res = 16) => Math.max(1, Math.round((num * res) / den));
+export const stepsPerBeat = (den: number, res = 16) => Math.max(1, Math.round(res / den));
+export const RESOLUTIONS = [
+  { res: 4, label: "1/4" }, { res: 8, label: "1/8" }, { res: 12, label: "1/8 terzina" },
+  { res: 16, label: "1/16" }, { res: 24, label: "1/16 terzina" }, { res: 32, label: "1/32" },
+];
 
 export function emptyGrid(total: number) {
   const g: Record<number, number[]> = {};
@@ -26,7 +32,8 @@ function vlq(n: number) {
 }
 
 export function exportMidi(s: Song): Uint8Array {
-  const total = s.bars * stepsPerBar(s.num, s.den);
+  const total = s.bars * stepsPerBar(s.num, s.den, s.res);
+  const ST = stepTicks(s.res);
   const events: { tick: number; data: number[] }[] = [];
   const mpq = Math.round(60000000 / s.bpm);
   events.push({ tick: 0, data: [0xff, 0x51, 3, (mpq >> 16) & 255, (mpq >> 8) & 255, mpq & 255] });
@@ -36,11 +43,11 @@ export function exportMidi(s: Song): Uint8Array {
     for (let i = 0; i < total; i++) {
       const v = row[i] ?? 0;
       if (!v) continue;
-      events.push({ tick: i * STEP_TICKS, data: [0x99, note, v] });
-      events.push({ tick: i * STEP_TICKS + STEP_TICKS / 2, data: [0x89, note, 0] });
+      events.push({ tick: i * ST, data: [0x99, note, v] });
+      events.push({ tick: i * ST + ST / 2, data: [0x89, note, 0] });
     }
   }
-  events.push({ tick: total * STEP_TICKS, data: [0xff, 0x2f, 0] });
+  events.push({ tick: total * ST, data: [0xff, 0x2f, 0] });
   events.sort((a, b) => a.tick - b.tick || (a.data[0] === 0x89 ? -1 : 0));
   const trk: number[] = [];
   let last = 0;
