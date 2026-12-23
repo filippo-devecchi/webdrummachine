@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { INSTRUMENTS, playNote, playCountIn, loadSamples, preloadSamples, SAMPLE_COUNT, nextDynamic, quantizeVel, type CountInSound } from "@/lib/drums";
+import { INSTRUMENTS, playNote, playCountIn, stopAllSounds, loadSamples, preloadSamples, SAMPLE_COUNT, nextDynamic, quantizeVel, type CountInSound } from "@/lib/drums";
 import { RESOLUTIONS, emptyGrid, exportMidi, importMidi, stepsPerBar, stepsPerBeat, type Song } from "@/lib/midi";
 
 const DEFAULT: Song = (() => {
@@ -102,6 +102,7 @@ export function DrumMachine() {
     if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = null;
     uiTimeouts.current.forEach(clearTimeout); uiTimeouts.current = [];
+    if (ctxRef.current) stopAllSounds(ctxRef.current);
     setPlaying(false); setStep(-1); setCountBeat(0);
   }, []);
 

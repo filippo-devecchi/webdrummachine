@@ -25,6 +25,33 @@ export const NOTE_ALIASES: Record<number, number> = {
 
 export type CountInSound = "beep" | "cowbell" | "stick" | "hihat" | "tambourine";
 
+type Voice = { ctx: AudioContext; note: number; start: number; gate: GainNode; sources: Set<AudioScheduledSourceNode> };
+const voices = new Set<Voice>();
+const voiceOutputs = new WeakMap<AudioNode, Voice>();
+
+function trackSource(source: AudioScheduledSourceNode, out: AudioNode) {
+  const voice = voiceOutputs.get(out);
+  if (!voice) return;
+  voice.sources.add(source);
+  source.addEventListener("ended", () => {
+    source.disconnect();
+    voice.sources.delete(source);
+    if (!voice.sources.size) { voice.gate.disconnect(); voices.delete(voice); }
+  }, { once: true });
+}
+
+function cutVoice(voice: Voice, at: number) {
+  voice.gate.gain.cancelScheduledValues(at);
+  voice.gate.gain.setValueAtTime(0, at);
+  for (const source of voice.sources) source.stop(at);
+}
+
+export function stopAllSounds(ctx: AudioContext) {
+  for (const voice of voices) {
+    if (voice.ctx === ctx) cutVoice(voice, ctx.currentTime);
+  }
+}
+
 let noiseBuf: AudioBuffer | null = null;
 function noise(ctx: AudioContext) {
   if (!noiseBuf) {
@@ -50,6 +77,7 @@ function noiseHit(ctx: AudioContext, t: number, v: number, out: AudioNode, type:
   const f = ctx.createBiquadFilter();
   f.type = type; f.frequency.value = freq; f.Q.value = q;
   n.connect(f); f.connect(env(ctx, t, v, decay, out));
+  trackSource(n, out);
   n.start(t); n.stop(t + decay + 0.05);
 }
 
@@ -59,6 +87,7 @@ function tone(ctx: AudioContext, t: number, v: number, out: AudioNode, type: Osc
   o.frequency.setValueAtTime(f0, t);
   o.frequency.exponentialRampToValueAtTime(f1, t + decay);
   o.connect(env(ctx, t, v, decay, out));
+  trackSource(o, out);
   o.start(t); o.stop(t + decay + 0.05);
 }
 
@@ -121,10 +150,22 @@ function playSample(ctx: AudioContext, out: AudioNode, buf: AudioBuffer, t: numb
   f.type = "lowpass";
   f.frequency.value = 3000 + (vel / 127) * 17000; // softer hits are darker
   src.connect(f); f.connect(g); g.connect(out);
+  trackSource(src, out);
   src.start(t);
 }
 
 export function playNote(ctx: AudioContext, out: AudioNode, note: number, t: number, vel: number) {
+  if (note === 44) {
+    for (const voice of voices) {
+      if (voice.ctx === ctx && voice.start <= t && (voice.note === 42 || voice.note === 46)) cutVoice(voice, t);
+    }
+  }
+  const gate = ctx.createGain();
+  gate.connect(out);
+  const voice: Voice = { ctx, note, start: t, gate, sources: new Set() };
+  voices.add(voice);
+  voiceOutputs.set(gate, voice);
+  out = gate;
   const buf = buffers.get(note);
   if (buf) { playSample(ctx, out, buf, t, vel); return; }
   const v = Math.max(0.05, vel / 127);
@@ -144,13 +185,14 @@ export function playNote(ctx: AudioContext, out: AudioNode, note: number, t: num
     case 56: {
       const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 800; f.Q.value = 2;
       const g = env(ctx, t, v * 0.5, 0.3, out); f.connect(g);
-      [540, 800].forEach((fr) => { const o = ctx.createOscillator(); o.type = "square"; o.frequency.value = fr; o.connect(f); o.start(t); o.stop(t + 0.35); });
+      [540, 800].forEach((fr) => { const o = ctx.createOscillator(); o.type = "square"; o.frequency.value = fr; o.connect(f); trackSource(o, out); o.start(t); o.stop(t + 0.35); });
       break;
     }
     case 54: [0, 0.015, 0.03].forEach((d, i) => noiseHit(ctx, t + d, v * (0.45 - i * 0.1), out, "highpass", 8000, 0.12)); break;
     case 1000: tone(ctx, t, v * 0.5, out, "sine", 1000, 1000, 0.08); break;
     case 1001: tone(ctx, t, v * 0.5, out, "sine", 1500, 1500, 0.08); break;
   }
+  if (!voice.sources.size) { gate.disconnect(); voices.delete(voice); }
 }
 
 export function playCountIn(ctx: AudioContext, out: AudioNode, sound: CountInSound, t: number, accent: boolean) {
